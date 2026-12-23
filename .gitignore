@@ -33,3 +33,7 @@ terraform.rc
 # General log files
 *.log
 *.log.gz
+
+# Python bytecode
+__pycache__/
+*.pyc
