@@ -129,6 +129,16 @@ resource "kubernetes_deployment" "dashboard" {
             value = jsonencode(var.links)
           }
 
+          # The container's own hostname is the pod name; show the node's.
+          env {
+            name = "NODE_NAME"
+            value_from {
+              field_ref {
+                field_path = "spec.nodeName"
+              }
+            }
+          }
+
           port {
             container_port = 8080
           }

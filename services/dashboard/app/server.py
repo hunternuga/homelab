@@ -599,7 +599,7 @@ def overview():
         io = cur.get("io", {}).get(d["device"], {})
         d["read_bps"], d["write_bps"] = io.get("read"), io.get("write")
     return {
-        "hostname": (read(f"{PROC}/sys/kernel/hostname", "") or socket.gethostname()).strip(),
+        "hostname": os.environ.get("NODE_NAME") or socket.gethostname(),
         "kernel": (read(f"{PROC}/sys/kernel/osrelease", "") or "").strip(),
         "uptime": uptime,
         "cpus": os.cpu_count(),
