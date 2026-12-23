@@ -22,7 +22,7 @@ through Cloudflare Tunnel — no port forwarding required.
 | [Home Assistant](services/home-assistant/) | [home.nuga.dev](https://home.nuga.dev) | Home Assistant login |
 | [Collection Tracker](services/collection-tracker/) | [collection.nuga.dev](https://collection.nuga.dev) | Cloudflare Access |
 | [MinePanel](services/minepanel/) | [minepanel.nuga.dev](https://minepanel.nuga.dev) | Cloudflare Access (frontend) + its own login |
-| [Immich](services/immich/) | [immich.nuga.dev](https://immich.nuga.dev) | Immich's own login |
+| [Immich](services/immich/) | [immich.nuga.dev](https://immich.nuga.dev) (LAN: `http://10.0.0.61:2283`) | Immich's own login |
 | [Dashboard](services/dashboard/) | [dash.nuga.dev](https://dash.nuga.dev) | Cloudflare Access |
 
 `nuga.dev` itself (the apex domain) isn't part of this stack — it's routed
@@ -248,6 +248,16 @@ after the first deploy:
    ```bash
    kubectl exec -it deploy/collection-postgres -n homelab -- psql -U collection -d collection
    ```
+
+9. **Immich app on home Wi-Fi** — the Cloudflare Tunnel caps uploads at
+   100 MB, so long videos fail through `immich.nuga.dev`. Immich is also
+   served on the LAN at `http://10.0.0.61:2283` (the `immich-server-lan`
+   LoadBalancer service). In the iPhone app go to *Settings → Networking*
+   and turn on **Automatic URL switching**. Add the home Wi-Fi network
+   with `http://10.0.0.61:2283` as its URL, and set
+   `https://immich.nuga.dev` as the external URL. Turn on *Settings →
+   Backup → Background backup* if it isn't on already. The app then
+   uploads directly over the LAN at home and uses the tunnel elsewhere.
 
 ## Adding a Service
 

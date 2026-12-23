@@ -474,6 +474,30 @@ resource "kubernetes_service" "immich_server" {
   }
 }
 
+# LAN-only entry point: http://<server-ip>:2283. k3s's ServiceLB binds this
+# port on the node itself. The Cloudflare Tunnel caps request bodies at 100 MB,
+# so large iPhone videos fail through immich.nuga.dev. The Immich app's
+# automatic URL switching uses this address on home Wi-Fi. Not reachable
+# from outside: the router doesn't forward it.
+resource "kubernetes_service" "immich_server_lan" {
+  metadata {
+    name      = "immich-server-lan"
+    namespace = "homelab"
+  }
+
+  spec {
+    type                    = "LoadBalancer"
+    external_traffic_policy = "Local"
+    selector                = { app = "immich-server" }
+
+    port {
+      name        = "http"
+      port        = 2283
+      target_port = 2283
+    }
+  }
+}
+
 resource "kubernetes_ingress_v1" "immich" {
   metadata {
     name      = "immich"
