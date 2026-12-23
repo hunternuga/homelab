@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>homelab</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect x='1' y='2' width='14' height='5' rx='1.5' fill='%2360a5fa'/><rect x='1' y='9' width='14' height='5' rx='1.5' fill='%2334d399'/></svg>">
+<style>
+  :root {
+    --bg: #0d1117; --panel: #151b23; --panel-2: #1b222c; --line: #262f3b;
+    --text: #e6edf3; --muted: #8b98a8; --faint: #5c6878;
+    --blue: #60a5fa; --green: #34d399; --amber: #fbbf24; --red: #f87171; --violet: #a78bfa;
+    --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text);
+    font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  a { color: inherit; }
+  .wrap { max-width: 1280px; margin: 0 auto; padding: 20px 20px 48px; }
+
+  header { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 18px; }
+  header h1 { font-size: 18px; margin: 0; font-weight: 650; letter-spacing: -0.01em; }
+  header .meta { color: var(--muted); font-size: 13px; }
+  header .links { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 999px;
+    background: var(--panel); border: 1px solid var(--line); color: var(--text); text-decoration: none; font-size: 13px; }
+  .chip:hover { border-color: var(--blue); }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--faint); flex: none; }
+  .dot.ok { background: var(--green); } .dot.warn { background: var(--amber); } .dot.bad { background: var(--red); }
+
+  .grid { display: grid; gap: 14px; }
+  .stats { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); margin-bottom: 14px; }
+  .two { grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); margin-bottom: 14px; align-items: start; }
+  @media (max-width: 900px) { .two { grid-template-columns: 1fr; } }
+
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; min-width: 0; }
+  .card h2 { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted);
+    margin: 0 0 10px; display: flex; align-items: center; gap: 8px; }
+  .card h2 .right { margin-left: auto; text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--faint); }
+  .big { font-size: 26px; font-weight: 650; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+  .big small { font-size: 14px; color: var(--muted); font-weight: 500; margin-left: 4px; }
+  .sub { color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  svg.spark { display: block; width: 100%; height: 38px; margin-top: 8px; }
+
+  .bar { height: 8px; background: var(--panel-2); border-radius: 99px; overflow: hidden; display: flex; }
+  .bar > span { display: block; height: 100%; }
+  .disk { margin-bottom: 14px; } .disk:last-child { margin-bottom: 0; }
+  .disk .row { display: flex; align-items: baseline; gap: 8px; margin-bottom: 6px; }
+  .disk .row b { font-weight: 600; } .disk .row .sub { margin-left: auto; }
+  .warnbox { background: #3a2a0c; border: 1px solid #6b4e12; color: #fde68a; border-radius: 8px; padding: 8px 10px; font-size: 13px; }
+
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th { text-align: left; font-weight: 500; color: var(--faint); font-size: 12px; padding: 0 8px 6px 0; }
+  td { padding: 6px 8px 6px 0; border-top: 1px solid var(--line); vertical-align: middle; }
+  td.num, th.num { text-align: right; white-space: nowrap; }
+  td.status { white-space: nowrap; }
+  td .name { display: flex; align-items: center; gap: 8px; }
+  td .tag { font-size: 11px; color: var(--faint); border: 1px solid var(--line); border-radius: 5px; padding: 0 5px; }
+  .swatch { width: 9px; height: 9px; border-radius: 3px; flex: none; }
+  .items { color: var(--faint); font-size: 12px; }
+  button, select, input { font: inherit; color: var(--text); background: var(--panel-2); border: 1px solid var(--line);
+    border-radius: 7px; padding: 4px 9px; }
+  button { cursor: pointer; } button:hover { border-color: var(--blue); }
+  button.link { background: none; border: none; color: var(--blue); padding: 0; font-size: 13px; }
+  label.toggle { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); font-size: 13px; cursor: pointer; }
+
+  #logs { margin-top: 0; }
+  .logbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
+  .logbar select#src { min-width: 240px; }
+  .logbar input#filter { flex: 1; min-width: 160px; }
+  pre#logtext { margin: 0; background: #0a0e14; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px;
+    height: 460px; overflow: auto; font: 12px/1.5 var(--mono); color: #c9d4df; white-space: pre; }
+  pre#logtext.wrap { white-space: pre-wrap; word-break: break-word; }
+  pre#logtext .err { color: #fca5a5; } pre#logtext .wrn { color: #fcd34d; } pre#logtext .ts { color: var(--faint); }
+  pre#logtext mark { background: #3b4a10; color: inherit; }
+  .muted { color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1 id="host">homelab</h1>
+    <span class="meta" id="hostmeta"></span>
+    <nav class="links" id="links"></nav>
+  </header>
+
+  <section class="grid stats">
+    <div class="card"><h2>CPU <span class="right" id="cpus"></span></h2>
+      <div class="big" id="cpu">–</div><div class="sub" id="load"></div>
+      <svg class="spark" id="spark-cpu" preserveAspectRatio="none"></svg></div>
+    <div class="card"><h2>Memory</h2>
+      <div class="big" id="mem">–</div><div class="sub" id="memsub"></div>
+      <svg class="spark" id="spark-mem" preserveAspectRatio="none"></svg></div>
+    <div class="card"><h2>Network</h2>
+      <div class="big" id="net">–</div><div class="sub" id="netsub"></div>
+      <svg class="spark" id="spark-net" preserveAspectRatio="none"></svg></div>
+    <div class="card"><h2>Temperature</h2>
+      <div class="big" id="temp">–</div><div class="sub" id="tempsub"></div>
+</div>
+  </section>
+
+  <section class="grid two">
+    <div class="card"><h2>Disks</h2><div id="disks"></div></div>
+    <div class="card"><h2>Services <span class="right" id="podnote"></span></h2>
+      <!-- CPU is in millicores: 1000m = one full CPU thread -->
+      <table><thead><tr><th>Service</th><th>Status</th><th class="num">CPU</th><th class="num">Memory</th><th class="num">Restarts</th><th></th></tr></thead>
+      <tbody id="services"></tbody></table></div>
+  </section>
+
+  <section class="card" style="margin-bottom:14px">
+    <h2>Disk usage by service <span class="right"><span id="usagenote"></span> · <button class="link" id="rescan">Rescan</button></span></h2>
+    <div class="grid two" style="margin:0" id="usage"></div>
+  </section>
+
+  <section class="card" id="logs">
+    <h2>Logs <span class="right" id="lognote"></span></h2>
+    <div class="logbar">
+      <select id="src"></select>
+      <select id="lines"><option>100</option><option selected>300</option><option>1000</option><option>5000</option></select>
+      <input id="filter" placeholder="Filter lines…" autocomplete="off">
+      <label class="toggle" title="Logs from the previous (crashed/restarted) container"><input type="checkbox" id="previous"> previous</label>
+      <label class="toggle"><input type="checkbox" id="wrap"> wrap</label>
+      <label class="toggle"><input type="checkbox" id="follow" checked> live</label>
+      <button id="reload">Reload</button>
+    </div>
+    <pre id="logtext"><span class="muted">Pick a source.</span></pre>
+  </section>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const PALETTE = ["#60a5fa", "#34d399", "#a78bfa", "#fbbf24", "#f472b6", "#22d3ee", "#fb923c", "#a3e635"];
+const svcColors = {};
+const colorFor = (name, other) => other ? "#3a4452" : (svcColors[name] ??= PALETTE[Object.keys(svcColors).length % PALETTE.length]);
+
+function bytes(n, digits = 1) {
+  if (n == null) return "–";
+  const u = ["B", "KB", "MB", "GB", "TB"]; let i = 0;
+  while (n >= 1000 && i < u.length - 1) { n /= 1000; i++; }
+  return `${n.toFixed(i === 0 ? 0 : n >= 100 ? 0 : digits)} ${u[i]}`;
+}
+// CPU in millicores: 1000m = one full CPU thread.
+const millicores = (m) => m == null ? "–" : m < 1 ? "<1m" : Math.round(m) + "m";
+const rate = (n) => n == null ? "–" : bytes(n) + "/s";
+function dur(s) {
+  const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+  return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m`;
+}
+function ago(ms) { return ms ? dur((Date.now() - ms) / 1000) + " ago" : "never"; }
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+function spark(el, series, color, max) {
+  const w = 300, h = 38;
+  el.setAttribute("viewBox", `0 0 ${w} ${h}`);
+  if (series.length < 2) { el.innerHTML = ""; return; }
+  const top = max ?? Math.max(1, ...series);
+  const pts = series.map((v, i) => [i / (series.length - 1) * w, h - 2 - (v / top) * (h - 4)]);
+  const line = pts.map((p, i) => (i ? "L" : "M") + p[0].toFixed(1) + " " + p[1].toFixed(1)).join("");
+  el.innerHTML = `<path d="${line} L${w} ${h} L0 ${h}Z" fill="${color}" opacity=".12"/>` +
+    `<path d="${line}" fill="none" stroke="${color}" stroke-width="1.6" vector-effect="non-scaling-stroke"/>`;
+}
+
+// ---------------- overview ----------------
+let logSourceIds = new Set();
+async function refresh() {
+  let o;
+  try { o = await (await fetch("api/overview")).json(); } catch { $("hostmeta").textContent = "offline"; return; }
+  $("host").textContent = o.hostname;
+  $("hostmeta").textContent = `up ${dur(o.uptime)} · ${o.kernel} · updated ${new Date(o.generated).toLocaleTimeString()}`;
+  $("links").innerHTML = o.links.map((l) => `<a class="chip" href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.name)}</a>`).join("");
+
+  $("cpu").innerHTML = o.cpu == null ? "–" : `${o.cpu.toFixed(0)}<small>%</small>`;
+  $("cpus").textContent = `${o.cpus} threads`;
+  $("load").textContent = `load ${o.load.map((l) => l.toFixed(2)).join(" · ")}`;
+  const m = o.memory;
+  $("mem").innerHTML = `${(100 * m.used / m.total).toFixed(0)}<small>%</small>`;
+  $("memsub").textContent = `${bytes(m.used)} of ${bytes(m.total)}` + (m.swap_used > 1e7 ? ` · swap ${bytes(m.swap_used)}` : "");
+  $("net").innerHTML = `${rate(o.net.rx)}`;
+  $("netsub").textContent = `↓ ${rate(o.net.rx)}  ↑ ${rate(o.net.tx)}`;
+  const cpuT = o.temps.find((t) => t.label === "CPU");
+  $("temp").innerHTML = cpuT ? `${cpuT.c.toFixed(0)}<small>°C CPU</small>` : "–";
+  $("tempsub").textContent = o.temps.filter((t) => t !== cpuT).map((t) => `${t.label} ${t.c.toFixed(0)}°C`).join(" · ");
+
+
+  const h = o.history;
+  spark($("spark-cpu"), h.map((s) => s.cpu), "#60a5fa", 100);
+  spark($("spark-mem"), h.map((s) => s.mem), "#a78bfa", 100);
+  spark($("spark-net"), h.map((s) => s.rx + s.tx), "#34d399");
+
+  $("disks").innerHTML = o.disks.map((d) => {
+    if (!d.mounted && d.id !== "system")
+      return `<div class="disk"><div class="row"><b>${esc(d.label)}</b></div><div class="warnbox">Not mounted. Run <code>sudo mount /mnt/storage</code> on the server.</div></div>`;
+    const pct = d.total ? 100 * d.used / d.total : 0;
+    const color = pct > 90 ? "var(--red)" : pct > 75 ? "var(--amber)" : "var(--blue)";
+    return `<div class="disk"><div class="row"><b>${esc(d.label)}</b>
+      <span class="sub">${bytes(d.used)} used · ${bytes(d.free)} free · ${pct.toFixed(0)}%</span></div>
+      <div class="bar"><span style="width:${pct}%;background:${color}"></span></div>
+      <div class="sub" style="margin-top:5px">read ${rate(d.read_bps)} · write ${rate(d.write_bps)}</div></div>`;
+  }).join("");
+
+  const rows = [];
+  for (const p of o.pods) {
+    const cls = p.healthy ? "ok" : p.phase === "Pending" || p.phase === "ContainerCreating" ? "warn" : "bad";
+    rows.push(`<tr><td><div class="name"><span class="dot ${cls}"></span>${esc(p.app)}
+      ${p.namespace !== "homelab" ? `<span class="tag">${esc(p.namespace)}</span>` : ""}</div></td>
+      <td class="muted status">${esc(p.phase)} ${esc(p.ready)}</td>
+      <td class="num">${millicores(p.cpu_m)}</td>
+      <td class="num">${bytes(p.mem)}</td><td class="num">${p.restarts || ""}</td>
+      <td class="num"><button class="link" data-log="k8s:${esc(p.namespace)}/${esc(p.name)}/${esc(p.containers[0])}">logs</button></td></tr>`);
+  }
+  for (const c of o.containers) {
+    rows.push(`<tr><td><div class="name"><span class="dot ${c.running ? "ok" : "bad"}"></span>${esc(c.name)}<span class="tag">docker</span></div></td>
+      <td class="muted status">${c.running ? "Running" : "Stopped"}</td>
+      <td class="num">${millicores(c.cpu_pct == null ? null : c.cpu_pct * 10)}</td>
+      <td class="num">${bytes(c.mem)}</td><td class="num"></td>
+      <td class="num"><button class="link" data-log="docker:${c.id}">logs</button></td></tr>`);
+  }
+  $("services").innerHTML = rows.join("");
+  $("podnote").textContent = o.pods_error ? "Kubernetes API error" : `${o.pods.length + o.containers.length} running`;
+}
+
+// ---------------- disk usage ----------------
+async function loadUsage() {
+  const u = await (await fetch("api/usage")).json();
+  $("usagenote").textContent = u.running ? "scanning…" : u.generated ? `scanned ${ago(u.generated)} (${u.duration}s)` : "";
+  if (!u.disks.length) { $("usage").innerHTML = `<div class="muted">First scan in progress…</div>`; return; }
+  $("usage").innerHTML = u.disks.map((d) => {
+    if (!d.mounted && d.id !== "system") return `<div><b>${esc(d.label)}</b><div class="warnbox" style="margin-top:8px">Not mounted.</div></div>`;
+    const segs = d.services.map((s) => `<span title="${esc(s.service)}: ${bytes(s.bytes)}" style="width:${100 * s.bytes / d.total}%;background:${colorFor(s.service, s.other)}"></span>`).join("");
+    const rows = d.services.filter((s) => s.bytes > 0 || !s.other).map((s) => `<tr>
+      <td><div class="name"><span class="swatch" style="background:${colorFor(s.service, s.other)}"></span>${esc(s.service)}</div>
+        ${s.items.length > 1 ? `<div class="items">${s.items.map((i) => `${esc(i.desc)} ${bytes(i.bytes)}`).join(" · ")}</div>` : ""}</td>
+      <td class="num">${bytes(s.bytes)}</td><td class="num muted">${d.total ? (100 * s.bytes / d.total).toFixed(1) : 0}%</td></tr>`).join("");
+    return `<div><div class="row" style="display:flex;gap:8px;margin-bottom:8px"><b>${esc(d.label)}</b>
+      <span class="sub" style="margin-left:auto">${bytes(d.used)} of ${bytes(d.total)}</span></div>
+      <div class="bar" style="height:10px;margin-bottom:10px">${segs}</div>
+      <table><tbody>${rows}</tbody></table></div>`;
+  }).join("");
+}
+$("rescan").onclick = async () => { await fetch("api/usage/refresh", { method: "POST" }); setTimeout(loadUsage, 800); };
+
+// ---------------- logs ----------------
+let logRaw = "", logTimer = null;
+async function loadSources(selectId) {
+  const list = await (await fetch("api/logs/sources")).json();
+  const groups = {};
+  for (const s of list) (groups[s.group] ??= []).push(s);
+  const cur = selectId || $("src").value || localStorage.getItem("logsrc");
+  $("src").innerHTML = `<option value="">Choose a log…</option>` + Object.entries(groups).map(([g, items]) =>
+    `<optgroup label="${esc(g)}">${items.map((s) => `<option value="${esc(s.id)}">${esc(s.label)}</option>`).join("")}</optgroup>`).join("");
+  logSourceIds = new Set(list.map((s) => s.id));
+  if (cur && logSourceIds.has(cur)) $("src").value = cur;
+  else if (cur) {  // pod was replaced since: match on app/container instead
+    const [kind, ref] = cur.split(":");
+    const parts = ref?.split("/") || [];
+    const match = list.find((s) => s.kind === kind && kind === "k8s" && s.id.split("/")[0] === `k8s:${parts[0]}` &&
+      s.id.endsWith("/" + parts[2]) && s.id.split("/")[1].replace(/-[a-z0-9]+-[a-z0-9]+$/, "") === parts[1].replace(/-[a-z0-9]+-[a-z0-9]+$/, ""));
+    if (match) $("src").value = match.id;
+  }
+}
+
+// Log lines start with an RFC 3339 timestamp (UTC from Docker, offset from
+// Kubernetes); show them all in the browser's local time.
+const TS_RE = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)/;
+const pad = (n) => String(n).padStart(2, "0");
+function localTs(iso) {
+  const d = new Date(iso);
+  if (isNaN(d)) return iso;
+  return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+
+function renderLog() {
+  const pre = $("logtext");
+  const atBottom = pre.scrollHeight - pre.scrollTop - pre.clientHeight < 40;
+  const f = $("filter").value.trim().toLowerCase();
+  let lines = logRaw.split("\n");
+  if (f) lines = lines.filter((l) => l.toLowerCase().includes(f));
+  const re = f ? new RegExp(f.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi") : null;
+  pre.innerHTML = lines.map((l) => {
+    let cls = /\b(error|err|fatal|panic|exception|failed)\b/i.test(l) ? "err" : /\b(warn|warning)\b/i.test(l) ? "wrn" : "";
+    let s = esc(l.replace(TS_RE, (m) => localTs(m)))
+      .replace(/^(\d\d-\d\d \d\d:\d\d:\d\d)/, '<span class="ts">$1</span>');
+    if (re) s = s.replace(re, (m) => `<mark>${m}</mark>`);
+    return cls ? `<span class="${cls}">${s}</span>` : s;
+  }).join("\n") || `<span class="muted">${logRaw ? "No lines match the filter." : "No log output."}</span>`;
+  $("lognote").textContent = f ? `${lines.length} matching lines` : `${lines.length} lines`;
+  if (atBottom) pre.scrollTop = pre.scrollHeight;
+}
+
+async function loadLog(scroll) {
+  const src = $("src").value;
+  clearTimeout(logTimer);
+  if (!src) return;
+  localStorage.setItem("logsrc", src);
+  $("previous").disabled = !src.startsWith("k8s:");
+  const q = new URLSearchParams({ source: src, lines: $("lines").value, previous: $("previous").checked ? "1" : "0" });
+  try {
+    const r = await fetch("api/logs?" + q);
+    const text = await r.text();
+    if (r.ok) logRaw = text;
+    else if (r.status === 404 || r.status === 400) { await loadSources(); logRaw = `(${text})`; }
+    else logRaw = `(error ${r.status}: ${text})`;
+  } catch (e) { logRaw = `(could not load logs: ${e})`; }
+  renderLog();
+  if (scroll) $("logtext").scrollTop = $("logtext").scrollHeight;
+  if ($("follow").checked && !$("previous").checked) logTimer = setTimeout(() => loadLog(false), 4000);
+}
+["src", "lines", "previous"].forEach((id) => $(id).addEventListener("change", () => loadLog(true)));
+$("follow").addEventListener("change", () => loadLog(false));
+$("reload").onclick = () => loadLog(true);
+$("filter").addEventListener("input", renderLog);
+$("wrap").addEventListener("change", () => $("logtext").classList.toggle("wrap", $("wrap").checked));
+document.addEventListener("click", (e) => {
+  const id = e.target.dataset?.log;
+  if (!id) return;
+  if (!logSourceIds.has(id)) loadSources(id).then(() => { $("src").value = id; loadLog(true); });
+  else { $("src").value = id; loadLog(true); }
+  $("logs").scrollIntoView({ behavior: "smooth" });
+});
+
+refresh(); setInterval(refresh, 3000);
+loadUsage(); setInterval(loadUsage, 15000);
+loadSources().then(() => loadLog(true));
+</script>
+</body>
+</html>

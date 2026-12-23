@@ -82,6 +82,42 @@ resource "cloudflare_zero_trust_access_policy" "collection_tracker" {
   }
 }
 
+resource "cloudflare_record" "dashboard" {
+  zone_id = var.cloudflare_zone_id
+  name    = "dash"
+  content = "${cloudflare_zero_trust_tunnel_cloudflared.homelab.id}.cfargotunnel.com"
+  type    = "CNAME"
+  proxied = true
+}
+
+# ============================================================
+# Cloudflare Access — Dashboard
+# ============================================================
+#
+# The dashboard shows every service's logs and server internals, and is
+# browser-only (no mobile app to break), so it sits behind email-gated
+# Access like Collection Tracker.
+
+resource "cloudflare_zero_trust_access_application" "dashboard" {
+  account_id       = "a1d47b88a31b30932d1974da0a55e80e"
+  name             = "Homelab Dashboard"
+  domain           = "dash.nuga.dev"
+  type             = "self_hosted"
+  session_duration = "24h"
+}
+
+resource "cloudflare_zero_trust_access_policy" "dashboard" {
+  account_id     = "a1d47b88a31b30932d1974da0a55e80e"
+  application_id = cloudflare_zero_trust_access_application.dashboard.id
+  name           = "Allow hunternuga"
+  precedence     = 1
+  decision       = "allow"
+
+  include {
+    email = ["hunter.nuga@gmail.com"]
+  }
+}
+
 resource "cloudflare_record" "minepanel" {
   zone_id = var.cloudflare_zone_id
   name    = "minepanel"

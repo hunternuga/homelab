@@ -23,6 +23,7 @@ through Cloudflare Tunnel — no port forwarding required.
 | [Collection Tracker](services/collection-tracker/) | [collection.nuga.dev](https://collection.nuga.dev) | Cloudflare Access |
 | [MinePanel](services/minepanel/) | [minepanel.nuga.dev](https://minepanel.nuga.dev) | Cloudflare Access (frontend) + its own login |
 | [Immich](services/immich/) | [immich.nuga.dev](https://immich.nuga.dev) | Immich's own login |
+| [Dashboard](services/dashboard/) | [dash.nuga.dev](https://dash.nuga.dev) | Cloudflare Access |
 
 `nuga.dev` itself (the apex domain) isn't part of this stack — it's routed
 via Cloudflare DNS to a GitHub Pages-hosted portfolio site
@@ -62,6 +63,16 @@ Terraform itself isn't packaged for Debian — add HashiCorp's apt repo first:
 wget -O- https://apt.releases.hashicorp.com/gpg | sudo gpg --dearmor -o /usr/share/keyrings/hashicorp-archive-keyring.gpg
 echo "deb [signed-by=/usr/share/keyrings/hashicorp-archive-keyring.gpg] https://apt.releases.hashicorp.com $(lsb_release -cs) main" | sudo tee /etc/apt/sources.list.d/hashicorp.list
 sudo apt-get update && sudo apt-get install -y terraform
+```
+
+Make k3s write its kubeconfig readable by your user, or CI breaks: k3s
+rewrites `/etc/rancher/k3s/k3s.yaml` as root-only (mode 600) on every
+start, so after the next reboot the runner (which runs as your user) can
+no longer reach the cluster:
+
+```bash
+printf 'write-kubeconfig-mode: "0640"\nwrite-kubeconfig-group: "%s"\n' "$USER" | sudo tee /etc/rancher/k3s/config.yaml
+sudo systemctl restart k3s
 ```
 
 Copy `/etc/rancher/k3s/k3s.yaml` from the node if you want `kubectl`/Terraform
@@ -161,7 +172,20 @@ sudo ./bin/installdependencies.sh   # .NET runtime deps config.sh needs
 ./config.sh --url https://github.com/hunternuga/homelab --token "$TOKEN" --name "$(hostname)" --unattended
 sudo ./svc.sh install
 sudo ./svc.sh start
+
+# The runner is a system service, not a login session, so rootless podman
+# loses its runtime dir (/run/user/<uid>) whenever nobody is logged in and
+# fails with a misleading 'default OCI runtime "runc" not found'. Keep the
+# dir around permanently and point the runner at it:
+sudo loginctl enable-linger "$USER"
+echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> .env
+sudo ./svc.sh stop && sudo ./svc.sh start
 ```
+
+If the runner shows as offline in GitHub, check `sudo ./svc.sh status`:
+it doesn't always come back on its own after a reboot. GitHub deletes
+runners that stay offline for a long time; after that it needs a fresh
+registration token and `config.sh` again.
 
 Then create `~/.homelab-secrets/cloudflared.tfvars`,
 `~/.homelab-secrets/collection-tracker.tfvars`,
