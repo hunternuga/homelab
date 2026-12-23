@@ -30,8 +30,13 @@
 
   .grid { display: grid; gap: 14px; }
   .stats { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); margin-bottom: 14px; }
-  .two { grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); margin-bottom: 14px; align-items: start; }
-  @media (max-width: 900px) { .two { grid-template-columns: 1fr; } }
+  .two { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); margin-bottom: 14px; align-items: start; }
+  .pair { align-items: stretch; }
+  /* The services list takes the Disks panel's height and scrolls inside it. */
+  .fill { position: relative; min-height: 220px; }
+  .fill .scroll { position: absolute; inset: 40px 16px 12px; overflow: auto; }
+  .fill thead th { position: sticky; top: 0; background: var(--panel); z-index: 1; }
+  @media (max-width: 900px) { .two { grid-template-columns: 1fr; } .fill { height: 320px; } }
 
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; min-width: 0; }
   .card h2 { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted);
@@ -47,6 +52,10 @@
   .disk { margin-bottom: 14px; } .disk:last-child { margin-bottom: 0; }
   .disk .row { display: flex; align-items: baseline; gap: 8px; margin-bottom: 6px; }
   .disk .row b { font-weight: 600; } .disk .row .sub { margin-left: auto; }
+  .health { display: flex; align-items: center; gap: 7px; margin-top: 7px; font-size: 12.5px; color: var(--muted); }
+  .health b { font-weight: 600; } .health.ok b { color: var(--green); } .health.warn b { color: var(--amber); }
+  .health.bad b { color: var(--red); }
+  .issue { margin-top: 6px; font-size: 12.5px; color: #fecaca; } .issue.warn { color: #fde68a; }
   .warnbox { background: #3a2a0c; border: 1px solid #6b4e12; color: #fde68a; border-radius: 8px; padding: 8px 10px; font-size: 13px; }
 
   table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
@@ -69,7 +78,7 @@
   .logbar select#src { min-width: 240px; }
   .logbar input#filter { flex: 1; min-width: 160px; }
   pre#logtext { margin: 0; background: #0a0e14; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px;
-    height: 460px; overflow: auto; font: 12px/1.5 var(--mono); color: #c9d4df; white-space: pre; }
+    height: 360px; overflow: auto; font: 12px/1.5 var(--mono); color: #c9d4df; white-space: pre; }
   pre#logtext.wrap { white-space: pre-wrap; word-break: break-word; }
   pre#logtext .err { color: #fca5a5; } pre#logtext .wrn { color: #fcd34d; } pre#logtext .ts { color: var(--faint); }
   pre#logtext mark { background: #3b4a10; color: inherit; }
@@ -99,12 +108,13 @@
 </div>
   </section>
 
-  <section class="grid two">
+  <section class="grid two pair">
     <div class="card"><h2>Disks</h2><div id="disks"></div></div>
-    <div class="card"><h2>Services <span class="right" id="podnote"></span></h2>
+    <div class="card fill"><h2>Services <span class="right"><span id="podnote"></span> ·
+      <label class="toggle"><input type="checkbox" id="showsys"> system</label></span></h2>
       <!-- CPU is in millicores: 1000m = one full CPU thread -->
-      <table><thead><tr><th>Service</th><th>Status</th><th class="num">CPU</th><th class="num">Memory</th><th class="num">Restarts</th><th></th></tr></thead>
-      <tbody id="services"></tbody></table></div>
+      <div class="scroll"><table><thead><tr><th>Service</th><th class="num">CPU</th><th class="num">Memory</th><th></th></tr></thead>
+      <tbody id="services"></tbody></table></div></div>
   </section>
 
   <section class="card" style="margin-bottom:14px">
@@ -195,28 +205,53 @@ async function refresh() {
     return `<div class="disk"><div class="row"><b>${esc(d.label)}</b>
       <span class="sub">${bytes(d.used)} used · ${bytes(d.free)} free · ${pct.toFixed(0)}%</span></div>
       <div class="bar"><span style="width:${pct}%;background:${color}"></span></div>
-      <div class="sub" style="margin-top:5px">read ${rate(d.read_bps)} · write ${rate(d.write_bps)}</div></div>`;
+      <div class="sub" style="margin-top:5px">read ${rate(d.read_bps)} · write ${rate(d.write_bps)}</div>
+      ${healthLine(d.smart)}</div>`;
   }).join("");
 
   const rows = [];
+  let hidden = 0;
   for (const p of o.pods) {
     const cls = p.healthy ? "ok" : p.phase === "Pending" || p.phase === "ContainerCreating" ? "warn" : "bad";
-    rows.push(`<tr><td><div class="name"><span class="dot ${cls}"></span>${esc(p.app)}
-      ${p.namespace !== "homelab" ? `<span class="tag">${esc(p.namespace)}</span>` : ""}</div></td>
-      <td class="muted status">${esc(p.phase)} ${esc(p.ready)}</td>
+    if (p.namespace !== "homelab" && !$("showsys").checked && p.healthy) { hidden++; continue; }
+    const tip = `${p.phase} ${p.ready}${p.restarts ? ` · ${p.restarts} restarts` : ""}`;
+    rows.push(`<tr><td><div class="name" title="${esc(tip)}"><span class="dot ${cls}"></span>${esc(p.app)}
+      ${p.namespace !== "homelab" ? `<span class="tag">${esc(p.namespace)}</span>` : ""}
+      ${p.healthy ? "" : `<span class="tag">${esc(p.phase)}</span>`}</div></td>
       <td class="num">${millicores(p.cpu_m)}</td>
-      <td class="num">${bytes(p.mem)}</td><td class="num">${p.restarts || ""}</td>
+      <td class="num">${bytes(p.mem)}</td>
       <td class="num"><button class="link" data-log="k8s:${esc(p.namespace)}/${esc(p.name)}/${esc(p.containers[0])}">logs</button></td></tr>`);
   }
   for (const c of o.containers) {
-    rows.push(`<tr><td><div class="name"><span class="dot ${c.running ? "ok" : "bad"}"></span>${esc(c.name)}<span class="tag">docker</span></div></td>
-      <td class="muted status">${c.running ? "Running" : "Stopped"}</td>
+    rows.push(`<tr><td><div class="name" title="${c.running ? "Running" : "Stopped"}"><span class="dot ${c.running ? "ok" : "bad"}"></span>${esc(c.name)}<span class="tag">docker</span></div></td>
       <td class="num">${millicores(c.cpu_pct == null ? null : c.cpu_pct * 10)}</td>
-      <td class="num">${bytes(c.mem)}</td><td class="num"></td>
+      <td class="num">${bytes(c.mem)}</td>
       <td class="num"><button class="link" data-log="docker:${c.id}">logs</button></td></tr>`);
   }
   $("services").innerHTML = rows.join("");
-  $("podnote").textContent = o.pods_error ? "Kubernetes API error" : `${o.pods.length + o.containers.length} running`;
+  const up = o.pods.filter((p) => p.healthy).length + o.containers.filter((c) => c.running).length;
+  const all = o.pods.length + o.containers.length;
+  $("podnote").textContent = o.pods_error ? "Kubernetes API error" : up === all ? `${all} running` : `${up}/${all} running`;
+  $("showsys").title = hidden ? `${hidden} healthy k3s system pods hidden` : "";
+}
+
+function healthLine(s) {
+  if (!s) return `<div class="health"><span class="dot"></span>Health monitoring not set up (host/smart)</div>`;
+  if (s.health === "unknown") return `<div class="health bad"><span class="dot bad"></span><b>Can't read health</b></div>
+    ${(s.issues || []).map((i) => `<div class="issue">${esc(i)}</div>`).join("")}`;
+  const word = { ok: "Healthy", warn: "Needs a look", bad: "Problem" }[s.health];
+  const bits = [];
+  if (s.temp != null) bits.push(`${s.temp} °C`);
+  if (s.hours != null) bits.push(s.hours < 8766 ? `${s.hours.toLocaleString()} h on` : `${(s.hours / 8766).toFixed(1)} yrs on`);
+  if (s.wear_pct != null) bits.push(`${s.wear_pct}% worn`);
+  const st = s.selftest;
+  bits.push(st ? `self-test ${st.passed ? "passed" : "FAILED"}` : "no self-test yet");
+  bits.push(`checked ${ago(s.checked * 1000)}${s.asleep ? " (asleep)" : ""}`);
+  const extra = [...(s.issues || []).map((i) => [i, ""]), ...(s.changed || []).map((i) => [i, "warn"]),
+    ...(s.health !== "ok" ? (s.notes || []).map((i) => [i, "warn"]) : [])];
+  return `<div class="health ${s.health}" title="${esc((s.notes || []).join("; "))}"><span class="dot ${s.health}"></span>
+    <b>${word}</b><span>${bits.map(esc).join(" · ")}</span></div>
+    ${extra.map(([t, c]) => `<div class="issue ${c}">${esc(t)}</div>`).join("")}`;
 }
 
 // ---------------- disk usage ----------------
@@ -310,6 +345,7 @@ $("follow").addEventListener("change", () => loadLog(false));
 $("reload").onclick = () => loadLog(true);
 $("filter").addEventListener("input", renderLog);
 $("wrap").addEventListener("change", () => $("logtext").classList.toggle("wrap", $("wrap").checked));
+$("showsys").addEventListener("change", refresh);
 document.addEventListener("click", (e) => {
   const id = e.target.dataset?.log;
   if (!id) return;

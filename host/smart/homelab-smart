@@ -1,0 +1,283 @@
+#!/usr/bin/python3 -I
+"""Drive-health helper for the homelab server. Runs as root.
+
+  homelab-smart snapshot   Read SMART data for each drive and write a JSON
+                           summary to /var/lib/homelab-smart/<device>.json
+                           (the dashboard reads these). It also sends a phone
+                           alert when a drive's status gets worse. A timer
+                           runs it every 30 minutes.
+  homelab-smart report     Send a "here is how your drives are" summary to
+                           the phone. A timer runs it monthly, so silence never
+                           has to be taken to mean healthy.
+  homelab-smart alert      smartd's -M exec hook. Forwards smartd's warning
+                           (SMARTD_* environment variables) to the phone.
+  homelab-smart test       Send a test notification.
+
+Notifications go through Home Assistant's notify service, configured in
+/etc/homelab/smart.env (root-only, never in this repo):
+
+  HA_URL=https://home.nuga.dev
+  HA_TOKEN=<long-lived access token>
+  HA_NOTIFY=mobile_app_<device>
+
+Without that file, messages only go to the journal (journalctl -t homelab-smart).
+"""
+
+import json
+import os
+import subprocess
+import sys
+import syslog
+import time
+import urllib.request
+
+SMARTCTL = "/usr/sbin/smartctl"
+STATE_DIR = "/var/lib/homelab-smart"
+ENV_FILE = "/etc/homelab/smart.env"
+
+# name used by the dashboard (matches /sys/block), device path, smartctl -d type
+DRIVES = [
+    {"id": "sda", "label": "Storage (8 TB USB)", "path": "/dev/sda", "type": "sat"},
+    {"id": "nvme0n1", "label": "System (NVMe)", "path": "/dev/nvme0", "type": "nvme"},
+]
+
+# ATA attributes where any raw value above zero means the surface is going bad.
+BAD_ATTRS = {5: "reallocated sectors", 197: "pending sectors", 198: "uncorrectable sectors"}
+# Counters worth an alert whenever they go up.
+WATCH_ATTRS = {**BAD_ATTRS, 196: "reallocation events", 199: "cable/USB CRC errors"}
+
+RANK = {"unknown": 0, "ok": 1, "warn": 2, "bad": 3}
+
+
+def log(msg):
+    syslog.openlog("homelab-smart")
+    syslog.syslog(msg)
+    print(msg)
+
+
+def load_env():
+    env = {}
+    try:
+        with open(ENV_FILE) as f:
+            for line in f:
+                line = line.strip()
+                if line and not line.startswith("#") and "=" in line:
+                    k, v = line.split("=", 1)
+                    env[k.strip()] = v.strip().strip('"')
+    except OSError:
+        pass
+    return env
+
+
+def notify(title, message):
+    log(f"{title}: {message}")
+    env = load_env()
+    url, token, svc = env.get("HA_URL"), env.get("HA_TOKEN"), env.get("HA_NOTIFY")
+    if not (url and token and svc):
+        log(f"no phone notification sent: {ENV_FILE} is missing HA_URL/HA_TOKEN/HA_NOTIFY")
+        return False
+    body = json.dumps({"title": title, "message": message}).encode()
+    req = urllib.request.Request(
+        f"{url.rstrip('/')}/api/services/notify/{svc}", data=body, method="POST",
+        headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"})
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(req, timeout=20) as r:
+                r.read()
+            return True
+        except Exception as e:
+            err = e
+            time.sleep(10 * (attempt + 1))
+    log(f"phone notification failed: {err}")
+    return False
+
+
+def smartctl(drive, wake):
+    args = [SMARTCTL, "-j", "-a", "-d", drive["type"]]
+    if not wake:
+        args += ["-n", "standby"]  # don't spin up a sleeping disk just to look at it
+    p = subprocess.run(args + [drive["path"]], capture_output=True, text=True, timeout=120)
+    try:
+        return json.loads(p.stdout)
+    except ValueError:
+        return {"smartctl": {"exit_status": p.returncode, "messages": [{"string": p.stderr.strip()}]}}
+
+
+def last_selftest(data):
+    if "nvme_self_test_log" in data:
+        tests = data["nvme_self_test_log"].get("table") or []
+        if not tests:
+            return None
+        t = tests[0]
+        res = t.get("self_test_result", {})
+        return {"type": t.get("self_test_code", {}).get("string", ""),
+                "passed": res.get("value") == 0, "result": res.get("string", ""),
+                "hours": t.get("power_on_hours")}
+    tests = (data.get("ata_smart_self_test_log", {}).get("standard", {}).get("table")) or []
+    if not tests:
+        return None
+    t = tests[0]
+    st = t.get("status", {})
+    return {"type": t.get("type", {}).get("string", ""), "passed": st.get("passed", False)
+            or st.get("value", 1) == 0, "result": st.get("string", ""),
+            "hours": t.get("lifetime_hours")}
+
+
+def summarize(drive, data, prev):
+    """Turn smartctl JSON into a small, judged summary (no serial numbers)."""
+    status = data.get("smartctl", {}).get("exit_status", 0)
+    msgs = [m.get("string", "") for m in data.get("smartctl", {}).get("messages", [])]
+    out = {"id": drive["id"], "label": drive["label"], "checked": int(time.time()),
+           "model": data.get("model_name"), "issues": [], "notes": []}
+
+    # exit bit 1 = can't open device; in standby with -n, smartctl exits 2 too
+    # and says so. Keep the last real reading and mark it as asleep.
+    if status & 0b11 and not data.get("smart_status"):
+        if any("STANDBY" in m.upper() for m in msgs) and prev and prev.get("health") != "unknown":
+            keep = {k: prev[k] for k in prev if k not in ("checked", "asleep")}
+            return {**keep, "asleep": True, "checked": int(time.time())}
+        out.update(health="unknown", issues=[" ".join(msgs) or f"smartctl exit {status}"])
+        return out
+
+    out["passed"] = data.get("smart_status", {}).get("passed")
+    out["temp"] = data.get("temperature", {}).get("current")
+    out["hours"] = data.get("power_on_time", {}).get("hours")
+    out["selftest"] = last_selftest(data)
+    counters = {}
+
+    if "nvme_smart_health_information_log" in data:
+        h = data["nvme_smart_health_information_log"]
+        counters = {"media_errors": h.get("media_errors", 0), "critical_warning": h.get("critical_warning", 0)}
+        out["wear_pct"] = h.get("percentage_used")
+        out["spare_pct"] = h.get("available_spare")
+        if counters["critical_warning"]:
+            out["issues"].append(f"critical warning flags 0x{counters['critical_warning']:02x}")
+        if counters["media_errors"]:
+            out["issues"].append(f"{counters['media_errors']} media errors")
+        if (h.get("available_spare") or 100) <= (h.get("available_spare_threshold") or 0):
+            out["issues"].append("spare capacity below threshold")
+        if (out["wear_pct"] or 0) >= 90:
+            out["notes"].append(f"{out['wear_pct']}% of rated life used")
+    else:
+        attrs = {a["id"]: a for a in data.get("ata_smart_attributes", {}).get("table", [])}
+        for aid in WATCH_ATTRS:
+            if aid in attrs:
+                counters[str(aid)] = attrs[aid]["raw"]["value"]
+        for aid, name in BAD_ATTRS.items():
+            if counters.get(str(aid), 0) > 0:
+                out["issues"].append(f"{counters[str(aid)]} {name}")
+        failing = [a["name"] for a in attrs.values() if a.get("when_failed") == "now"]
+        if failing:
+            out["issues"].append("below failure threshold: " + ", ".join(failing))
+        if 22 in attrs and attrs[22]["value"] < 100:
+            out["notes"].append(f"helium level {attrs[22]['value']}%")
+        if counters.get("199"):
+            out["notes"].append(f"{counters['199']} cable/USB CRC errors (lifetime)")
+        counters["ata_errors"] = data.get("ata_smart_error_log", {}).get("summary", {}).get("count", 0)
+
+    out["counters"] = counters
+    if out["passed"] is False:
+        out["issues"].insert(0, "SMART overall health check FAILED")
+    if out["selftest"] and not out["selftest"]["passed"]:
+        out["issues"].append(f"last self-test: {out['selftest']['result']}")
+    if (out["temp"] or 0) >= 55:
+        out["issues"].append(f"running hot: {out['temp']} °C")
+    elif (out["temp"] or 0) >= 48:
+        out["notes"].append(f"warm: {out['temp']} °C")
+
+    # Counters that went up since the last check.
+    went_up = []
+    for k, v in counters.items():
+        before = (prev or {}).get("counters", {}).get(k)
+        if before is not None and v > before:
+            name = WATCH_ATTRS.get(int(k), k.replace("_", " ")) if k.isdigit() else k.replace("_", " ")
+            went_up.append(f"{name} {before} → {v}")
+    out["changed"] = went_up
+
+    if out["issues"]:
+        out["health"] = "bad"
+    elif went_up or any(n.startswith("warm") for n in out["notes"]):
+        out["health"] = "warn"
+    else:
+        out["health"] = "ok"
+    return out
+
+
+def describe(s):
+    if s["health"] == "unknown":
+        return f"{s['label']}: could not read SMART ({'; '.join(s['issues'])})"
+    parts = [{"ok": "healthy", "warn": "needs a look", "bad": "PROBLEM"}[s["health"]]]
+    if s.get("temp") is not None:
+        parts.append(f"{s['temp']} °C")
+    if s.get("hours") is not None:
+        parts.append(f"{s['hours']:,} h")
+    if s.get("wear_pct") is not None:
+        parts.append(f"{s['wear_pct']}% worn")
+    st = s.get("selftest")
+    parts.append(f"self-test {st['result'].lower()}" if st else "no self-test yet")
+    line = f"{s['label']}: " + ", ".join(parts)
+    extra = s.get("issues", []) + s.get("changed", [])
+    return line + (" — " + "; ".join(extra) if extra else "")
+
+
+def read_prev(drive):
+    try:
+        with open(f"{STATE_DIR}/{drive['id']}.json") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+def write(drive, summary):
+    os.makedirs(STATE_DIR, mode=0o755, exist_ok=True)
+    tmp = f"{STATE_DIR}/.{drive['id']}.tmp"
+    with open(tmp, "w") as f:
+        json.dump(summary, f, indent=1)
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, f"{STATE_DIR}/{drive['id']}.json")
+
+
+def snapshot(wake=False):
+    results = []
+    for d in DRIVES:
+        prev = read_prev(d)
+        s = summarize(d, smartctl(d, wake), prev)
+        write(d, s)
+        results.append(s)
+        was = (prev or {}).get("health", "unknown")
+        if s["health"] in ("warn", "bad") and (RANK[s["health"]] > RANK.get(was, 0) or s.get("changed")):
+            notify(f"Drive health: {s['label']}", describe(s))
+        elif s["health"] == "ok" and was in ("warn", "bad"):
+            notify(f"Drive health: {s['label']}", "Back to healthy. " + describe(s))
+    return results
+
+
+def main():
+    cmd = sys.argv[1] if len(sys.argv) > 1 else "snapshot"
+    if cmd == "snapshot":
+        for s in snapshot():
+            print(describe(s))
+    elif cmd == "report":
+        lines = [describe(s) for s in snapshot(wake=True)]
+        worst = max((json.load(open(f"{STATE_DIR}/{d['id']}.json"))["health"] for d in DRIVES), key=RANK.get)
+        title = {"ok": "Monthly drive report: all healthy", "warn": "Monthly drive report: needs a look",
+                 "bad": "Monthly drive report: PROBLEM", "unknown": "Monthly drive report: unreadable drive"}[worst]
+        notify(title, "\n".join(lines))
+    elif cmd == "alert":
+        e = os.environ
+        dev = e.get("SMARTD_DEVICESTRING") or e.get("SMARTD_DEVICE", "?")
+        label = next((d["label"] for d in DRIVES if d["path"] in dev), dev)
+        msg = e.get("SMARTD_MESSAGE") or e.get("SMARTD_FULLMESSAGE") or "smartd reported a problem"
+        if e.get("SMARTD_FAILTYPE") == "EmailTest":
+            notify(f"Drive monitor test: {label}", "smartd can reach your phone. " + msg)
+        else:
+            notify(f"Drive warning: {label}", f"{msg} ({e.get('SMARTD_FAILTYPE', '')})")
+    elif cmd == "test":
+        ok = notify("Drive monitor test", "Homelab drive alerts are working.")
+        sys.exit(0 if ok else 1)
+    else:
+        sys.exit(__doc__)
+
+
+if __name__ == "__main__":
+    main()

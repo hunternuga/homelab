@@ -28,6 +28,8 @@ PROC = os.environ.get("HOST_PROC", "/host/proc")
 SYS = os.environ.get("HOST_SYS", "/host/sys")
 K3S_STORAGE = os.environ.get("K3S_STORAGE", "/host/k3s-storage")
 MNT_STORAGE = os.environ.get("MNT_STORAGE", "/host/mnt-storage")
+# Drive-health summaries written by host/smart/homelab-smart on the server.
+SMART_DIR = os.environ.get("SMART_DIR", "/host/smart")
 HOMELAB_DATA = os.environ.get("HOMELAB_DATA", "/host/homelab-data")
 CONTAINERD_ROOT = os.environ.get("CONTAINERD_ROOT", "/host/containerd")
 DOCKER_ROOT = os.environ.get("DOCKER_ROOT", "/host/docker")
@@ -187,7 +189,19 @@ def disk_space():
         out.append({**d, "mounted": mounted, "total": total, "used": used, "free": free})
     for d in out:
         d.pop("path", None)
+        d["smart"] = smart_summary(d["device"])
     return out
+
+
+def smart_summary(device):
+    try:
+        with open(f"{SMART_DIR}/{device}.json") as f:
+            s = json.load(f)
+    except (OSError, ValueError):
+        return None
+    keep = ("health", "checked", "asleep", "passed", "temp", "hours", "wear_pct",
+            "selftest", "issues", "notes", "changed")
+    return {k: s.get(k) for k in keep}
 
 
 # ------------------------------------------------------------------

@@ -75,6 +75,14 @@ printf 'write-kubeconfig-mode: "0640"\nwrite-kubeconfig-group: "%s"\n' "$USER" |
 sudo systemctl restart k3s
 ```
 
+Install drive-health monitoring (SMART checks, self-tests, phone alerts
+and the dashboard's health line). See [host/smart](host/smart/) for setting up
+the phone notifications:
+
+```bash
+sudo sh host/smart/install.sh
+```
+
 Copy `/etc/rancher/k3s/k3s.yaml` from the node if you want `kubectl`/Terraform
 access from elsewhere — swap `127.0.0.1` for the node's IP. Every
 Kubernetes-based service module's `provider "kubernetes"` block defaults

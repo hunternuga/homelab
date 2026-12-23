@@ -8,14 +8,17 @@ behind Cloudflare Access.
 - **Disks:** used and free space plus live read/write rates for the NVMe
   system disk and the 8 TB USB storage drive. If the USB drive isn't
   mounted, it says so instead of quietly showing the system disk's
-  numbers.
+  numbers. Each disk also has a health line (temperature, age, last
+  self-test, and any problems) from [host/smart](../../host/smart/).
 - **Disk usage by service:** what each service takes on each disk:
   Kubernetes volumes (grouped by service), folders on `/mnt/storage`,
   `~/homelab-data`, container images, and "everything else". This scan
   walks directory trees, so it runs in the background every 30 minutes
   (or on demand with **Rescan**) and the page shows the cached result.
-- **Services:** every Kubernetes pod and Docker container, with status,
-  CPU, memory and restart count.
+- **Services:** every homelab pod and Docker container with CPU and
+  memory, sized to match the Disks panel (it scrolls inside). Hover a
+  name for its status and restart count. k3s's own system pods are
+  hidden unless unhealthy; tick **system** to show them.
 - **Logs:** the recent log lines of any pod or Docker container, with
   a filter, live tail, and "previous" (logs from the last crashed
   container). Click **logs** next to a service to jump straight to it.
@@ -36,6 +39,7 @@ Everything it reads is read-only:
 | Network, temperatures, Docker container CPU/memory | host `/sys` (read-only hostPath) |
 | Disk space and per-service usage | read-only hostPaths of `/var/lib/rancher/k3s/storage`, `/mnt/storage`, `~/homelab-data`, k3s's containerd dir, `/var/lib/docker` |
 | Pods, pod logs, pod CPU/memory | Kubernetes API through the `dashboard` service account, bound to a ClusterRole that can only `get`/`list` pods, pod logs and metrics |
+| Drive health | `/var/lib/homelab-smart/*.json`, written by `homelab-smart snapshot` on the host (read-only hostPath) |
 | Docker container names and logs | Docker's own files in `/var/lib/docker/containers`. No Docker socket, which would mean full control of the host. Only the container name, image and state are read from each container's config, never its environment variables. |
 
 The container runs as root only so it can read root-owned files (Docker

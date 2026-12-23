@@ -27,6 +27,7 @@ locals {
     containerd  = { host = "/var/lib/rancher/k3s/agent/containerd", mount = "/host/containerd", propagation = "None" }
     docker      = { host = "/var/lib/docker", mount = "/host/docker", propagation = "None" }
     homelab     = { host = "/home/nuga/homelab-data", mount = "/host/homelab-data", propagation = "None" }
+    smart       = { host = "/var/lib/homelab-smart", mount = "/host/smart", propagation = "None" } # drive health, from host/smart
     # HostToContainer so the dashboard sees the USB drive if it gets
     # (re)mounted after this pod starts, and can flag it when it isn't.
     mnt-storage = { host = "/mnt/storage", mount = "/host/mnt-storage", propagation = "HostToContainer" }

@@ -1,0 +1,6 @@
+[Unit]
+Description=Read drive SMART health for the dashboard and alerts
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/homelab-smart snapshot
